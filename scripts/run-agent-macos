@@ -1,0 +1,5 @@
+#!/bin/zsh -f
+set -eu
+# Finder-launched apps may only inherit the system PATH.
+path+=(/opt/homebrew/bin /usr/local/bin)
+exec node "${0:A:h}/run-agent-macos.mjs" "$@"

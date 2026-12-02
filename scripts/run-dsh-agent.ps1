@@ -109,8 +109,7 @@ function Write-DshOverlay([string]$FilePath, [string]$LlmYaml) {
         const [backendPath, overlayPath] = process.argv.slice(1);
         const { buildDshOverlayYaml } = await import(pathToFileURL(backendPath));
         const input = Buffer.from(fs.readFileSync(0, ''utf8''), ''base64'').toString(''utf8'');
-        const yaml = buildDshOverlayYaml({ ...JSON.parse(input), macDesktopAccount: process.platform === ''darwin'' });
-        fs.writeFileSync(overlayPath, yaml, { encoding: ''utf8'', mode: 0o600, flag: ''wx'' });
+        fs.writeFileSync(overlayPath, buildDshOverlayYaml(JSON.parse(input)), ''utf8'');
     ' -- $backendPath $FilePath
     if ($LASTEXITCODE -ne 0) { throw "生成 DSH 临时配置失败。" }
 }
@@ -122,14 +121,6 @@ function Find-DshCli {
 
     $command = Get-Command dsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { return $command.Source }
-
-    if ($IsMacOS) {
-        foreach ($root in @((Join-Path $HOME 'Applications'), '/Applications')) {
-            $cmd = Get-Command (Join-Path $root 'DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh') -CommandType Application -ErrorAction SilentlyContinue
-            if ($cmd) { return $cmd.Source }
-        }
-        return
-    }
 
     $uninstallPaths = @(
         "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
@@ -246,14 +237,7 @@ if ([System.IO.Path]::GetExtension($resolvedDshPath) -in @(".cmd", ".bat")) {
     $psi.Arguments = '/d /v:off /s /c ""%AGENT_DESK_DSH_COMMAND%" --profile headless --patch "%AGENT_DESK_DSH_PATCH%"' + $cmdFlags + ' -"'
 } else {
     $psi.FileName = $resolvedDshPath
-    if ($IsMacOS) {
-        foreach ($arg in @('--profile', 'headless', '--patch', $overlayPath)) { $psi.ArgumentList.Add($arg) }
-        if ($Json) { $psi.ArgumentList.Add('--json') }
-        if ($SessionId) { $psi.ArgumentList.Add('--session-id'); $psi.ArgumentList.Add($SessionId) }
-        $psi.ArgumentList.Add('-')
-    } else {
-        $psi.Arguments = "--profile headless --patch $(Format-WinArg $overlayPath) $fixedArgs"
-    }
+    $psi.Arguments = "--profile headless --patch $(Format-WinArg $overlayPath) $fixedArgs"
 }
 $psi.WorkingDirectory = $resolvedWorkDir
 $psi.UseShellExecute = $false
@@ -266,7 +250,8 @@ $psi.CreateNoWindow = $true
 $psi.EnvironmentVariables["DSH_PERMISSION_MODE"] = $effectiveMode
 
 # Silently inject credential refs (e.g. QWEN_API_KEY) from ~/.dsh/.credentials.yaml for headless profile
-$credFile = Join-Path $dshHomePath ".credentials.yaml"
+$dshHomeRoot = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE ".dsh" }
+$credFile = Join-Path $dshHomeRoot ".credentials.yaml"
 if (Test-Path -LiteralPath $credFile -PathType Leaf) {
     $inRefs = $false
     foreach ($line in [System.IO.File]::ReadAllLines($credFile, $utf8NoBom)) {
@@ -434,10 +419,7 @@ try {
     exit $exitCode
 } finally {
     if ($started -and ($timedOut -or -not $proc.HasExited)) {
-        try {
-            if ($IsMacOS) { $proc.Kill($true) }
-            else { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null }
-        } catch {}
+        try { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null } catch {}
         try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
     }
     $proc.Dispose()

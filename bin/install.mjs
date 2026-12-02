@@ -141,7 +141,11 @@ function copyEntries(entries, staging) {
   for (const name of entries) {
     fs.cpSync(path.join(pkgRoot, name), path.join(staging, name), {
       recursive: true,
-      filter: (source) => !excluded.has(path.basename(source).toLowerCase()) && !stat(source)?.isSymbolicLink(),
+      filter: (source) => {
+        const relative = path.relative(pkgRoot, source);
+        if (process.platform === 'darwin' && ['scripts/run-codex-sol.ps1', 'scripts/run-dsh-agent.ps1'].includes(relative)) return false;
+        return !excluded.has(path.basename(source).toLowerCase()) && !stat(source)?.isSymbolicLink();
+      },
     });
   }
 }

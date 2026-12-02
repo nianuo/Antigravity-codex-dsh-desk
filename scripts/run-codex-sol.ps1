@@ -93,16 +93,7 @@ if (-not $codexExe) {
     if ($cmd) { $codexExe = $cmd.Source }
 }
 
-if (-not $codexExe -and $IsMacOS) {
-    foreach ($root in @((Join-Path $HOME 'Applications'), '/Applications')) {
-        foreach ($relative in @('ChatGPT.app/Contents/Resources/codex-cli/bin/codex', 'Codex.app/Contents/Resources/codex')) {
-            $cmd = Get-Command (Join-Path $root $relative) -CommandType Application -ErrorAction SilentlyContinue
-            if ($cmd) { $codexExe = $cmd.Source; break }
-        }
-        if ($codexExe) { break }
-    }
-}
-if (-not $codexExe -and -not $IsMacOS) {
+if (-not $codexExe) {
     try {
         $pkg = Get-AppxPackage -Name "OpenAI.Codex" -ErrorAction SilentlyContinue |
             Sort-Object Version -Descending |
@@ -195,7 +186,7 @@ if ($ResumeLast -or -not [string]::IsNullOrWhiteSpace($SessionId)) {
     if ($effectiveDisableNodeRepl) {
         $codexArgs += @("-c", "mcp_servers.node_repl.enabled=false")
     }
-    if (-not $IsMacOS) { $codexArgs += @("-c", 'windows.sandbox="unelevated"') }
+    $codexArgs += @("-c", 'windows.sandbox="unelevated"')
     if ($SkipGitRepoCheck -or -not $inGitRepo) {
         $codexArgs += "--skip-git-repo-check"
     }
@@ -217,7 +208,7 @@ if ($ResumeLast -or -not [string]::IsNullOrWhiteSpace($SessionId)) {
     if ($effectiveDisableNodeRepl) {
         $codexArgs += @("-c", "mcp_servers.node_repl.enabled=false")
     }
-    if (-not $IsMacOS) { $codexArgs += @("-c", 'windows.sandbox="unelevated"') }
+    $codexArgs += @("-c", 'windows.sandbox="unelevated"')
     if ($SkipGitRepoCheck -or -not $inGitRepo) {
         $codexArgs += "--skip-git-repo-check"
     }
@@ -254,8 +245,7 @@ if ([System.IO.Path]::GetExtension($codexExe) -in @(".cmd", ".bat")) {
     $psi.Arguments = '/d /v:off /s /c ""%CODEX_SOL_COMMAND%" %CODEX_SOL_ARGUMENTS%"'
 } else {
     $psi.FileName = $codexExe
-    if ($IsMacOS) { foreach ($arg in $codexArgs) { $psi.ArgumentList.Add($arg) } }
-    else { $psi.Arguments = $argumentLine }
+    $psi.Arguments = $argumentLine
 }
 $psi.WorkingDirectory = $resolvedWorkDir
 $psi.UseShellExecute = $false
@@ -267,7 +257,7 @@ $psi.StandardErrorEncoding = $utf8NoBom
 $psi.CreateNoWindow = $true
 
 # Inherit Windows system proxy for Rust reqwest when explicit proxy env vars are absent
-if (-not $IsMacOS -and [string]::IsNullOrWhiteSpace($psi.EnvironmentVariables["HTTPS_PROXY"]) -and
+if ([string]::IsNullOrWhiteSpace($psi.EnvironmentVariables["HTTPS_PROXY"]) -and
     [string]::IsNullOrWhiteSpace($psi.EnvironmentVariables["https_proxy"]) -and
     [string]::IsNullOrWhiteSpace($psi.EnvironmentVariables["HTTP_PROXY"]) -and
     [string]::IsNullOrWhiteSpace($psi.EnvironmentVariables["http_proxy"]) -and
@@ -387,10 +377,7 @@ try {
     exit $exitCode
 } finally {
     if ($started -and ($timedOut -or -not $proc.HasExited)) {
-        try {
-            if ($IsMacOS) { $proc.Kill($true) }
-            else { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null }
-        } catch {}
+        try { & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null } catch {}
         try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
     }
     $proc.Dispose()
