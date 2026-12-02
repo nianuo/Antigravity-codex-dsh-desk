@@ -443,7 +443,7 @@ function fillDshModelMaps(llmYaml, model, effort, thinkingFormat, newline) {
   return lines.join('');
 }
 
-export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEffort = 'off' }) {
+export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEffort = 'off', macDesktopAccount = false }) {
   const official = DSH_OFFICIAL_PROVIDERS.has(provider);
   const allowed = official ? DSH_OFFICIAL_EFFORTS : DSH_EFFORT_ORDER;
   const candidate = typeof reasoningEffort === 'string' ? reasoningEffort.trim() : '';
@@ -452,6 +452,11 @@ export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEf
   const patches = [];
 
   if (llmYaml.trim()) patches.push(llmYaml);
+  if (macDesktopAccount && provider === 'deepseek-account') {
+    for (const id of ['credentials', 'authorization', 'deepseek-account']) {
+      patches.push(`- id: ${id}${newline}  disabled: false`);
+    }
+  }
   if (official) {
     const thinking = effectiveEffort === 'off' ? 'disabled' : 'enabled';
     for (const [id, plugin] of [
@@ -1242,6 +1247,23 @@ function findCliOnPath(name) {
   return pickCliCandidate(result.stdout.split(/\r?\n/).map((line) => line.trim()));
 }
 
+export function findMacAppCli(agent, roots = [path.join(os.homedir(), 'Applications'), '/Applications']) {
+  const bundled = agent === 'codex'
+    ? ['ChatGPT.app/Contents/Resources/codex-cli/bin/codex', 'Codex.app/Contents/Resources/codex']
+    : ['DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'];
+  for (const root of roots) {
+    for (const relative of bundled) {
+      const file = path.join(root, relative);
+      if (!isRegularFile(file)) continue;
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        return file;
+      } catch { /* try the next executable */ }
+    }
+  }
+  return null;
+}
+
 function findCodexBinary() {
   const override = process.env.CODEX_BIN;
   if (override !== lastCodexBinOverride) {
@@ -1258,6 +1280,7 @@ function findCodexBinary() {
   if (Date.now() - codexLastMissingAt < CLI_MISS_CACHE_MS) return null;
 
   cachedCodexBinary = findCliOnPath('codex');
+  if (!cachedCodexBinary && process.platform === 'darwin') cachedCodexBinary = findMacAppCli('codex');
   if (cachedCodexBinary) return cachedCodexBinary;
 
   // Query MSIX / Store package dynamically because WindowsApps rejects readdirSync for standard users
@@ -1356,6 +1379,7 @@ function findDshBinary() {
   if (Date.now() - dshLastMissingAt < CLI_MISS_CACHE_MS) return null;
 
   cachedDshBinary = findCliOnPath('dsh');
+  if (!cachedDshBinary && process.platform === 'darwin') cachedDshBinary = findMacAppCli('dsh');
   if (!cachedDshBinary && process.platform === 'win32') cachedDshBinary = findWindowsDshBinary();
   if (!cachedDshBinary) dshLastMissingAt = Date.now();
   return cachedDshBinary;

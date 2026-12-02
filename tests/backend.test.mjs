@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   PLUGIN_ROOT,
   buildDshOverlayYaml,
+  findMacAppCli,
   detectAgentAvailability,
   getChineseHolidaySchedule,
   getDashboardState,
@@ -278,6 +279,21 @@ const DSH_OVERLAY_CHANNELS = [
   '          - id: deepseek-alias',
   '',
 ].join('\n');
+
+test('Mac bundle fallback skips non-executable entries and handles user Applications', { skip: process.platform === 'win32' }, () => {
+  const user = freshDir('user-apps');
+  const system = freshDir('system-apps');
+  const relative = 'DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh';
+  for (const [root, mode] of [[user, 0o644], [system, 0o755]]) {
+    const file = path.join(root, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '', { mode });
+  }
+  assert.equal(findMacAppCli('dsh', [user, system]), path.join(system, relative));
+  fs.chmodSync(path.join(user, relative), 0o755);
+  assert.equal(findMacAppCli('dsh', [user, system]), path.join(user, relative));
+  assert.equal(findMacAppCli('codex', [user, system]), null);
+});
 
 test('buildDshOverlayYaml configures both DeepSeek official plugins for the chosen effort', () => {
   for (const [provider, reasoningEffort, effort] of [
@@ -1146,6 +1162,33 @@ test('banner uploads replace the composition and reset restores the built-in cro
   assert.deepEqual(readBannerPosition(dir), DEFAULT_BANNER_POSITION);
 });
 
+test('macOS Codex keeps native argument boundaries and pipes UTF-8 input', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const fixture = freshDir('codex Mac ');
+  const binary = path.join(fixture, 'fake codex');
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+const fs = require('node:fs');
+console.log(JSON.stringify({ args: process.argv.slice(2), input: fs.readFileSync(0, 'utf8') }));
+`, { mode: 0o755 });
+  const output = path.join(fixture, 'output "quoted".txt');
+  const input = '检查路径与参数';
+  const run = spawnSync('pwsh', ['-NoProfile', '-File', path.join(PLUGIN_ROOT, 'scripts/run-codex-sol.ps1'),
+    '-CodexPath', binary, '-WorkDir', fixture, '-Prompt', input, '-Mode', 'read-only',
+    '-OutputFile', output, '-SettingsPath', path.join(fixture, 'absent.json')],
+  { encoding: 'utf8', timeout: 15_000 });
+  if (run.error?.code === 'ENOENT') return t.skip('PowerShell is unavailable');
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.input, input);
+  for (const [flag, value] of [['-s', 'read-only'], ['-C', fixture], ['-o', output]]) {
+    assert.equal(result.args[result.args.indexOf(flag) + 1], value);
+  }
+  assert.ok(result.args.includes('service_tier="default"'));
+  assert.ok(!result.args.some(arg => arg.startsWith('windows.sandbox=')));
+});
+
 function createDshLauncherFixture(t) {
   const fixture = freshDir('dsh-launcher');
   for (const dir of ['scripts', 'src', 'data']) fs.mkdirSync(path.join(fixture, dir));
@@ -1153,8 +1196,12 @@ function createDshLauncherFixture(t) {
   fs.copyFileSync(path.join(PLUGIN_ROOT, 'scripts', 'run-dsh-agent.ps1'), launcher);
   fs.copyFileSync(path.join(PLUGIN_ROOT, 'src', 'backend.mjs'), path.join(fixture, 'src', 'backend.mjs'));
 
-  const fakeDsh = path.join(fixture, 'fake-dsh.cmd');
-  fs.writeFileSync(fakeDsh, '@echo off\r\nnode "%~dp0fake-dsh.cjs" "%~4" "%~5"\r\n');
+  const windows = process.platform === 'win32';
+  const fakeDsh = path.join(fixture, windows ? 'fake-dsh.cmd' : 'fake dsh');
+  const shim = windows
+    ? '@echo off\r\nnode "%~dp0fake-dsh.cjs" "%~4" "%~5"\r\n'
+    : '#!/bin/sh\nexec node "$(dirname "$0")/fake-dsh.cjs" "$4" "$5"\n';
+  fs.writeFileSync(fakeDsh, shim, { mode: 0o755 });
   fs.writeFileSync(path.join(fixture, 'fake-dsh.cjs'), String.raw`
 const fs = require('node:fs');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1204,7 +1251,7 @@ async function main() {
 main().catch((error) => { console.error(error); process.exitCode = 1; });
 `);
 
-  const run = (scenario, ...args) => spawnSync('powershell.exe', [
+  const run = (scenario, ...args) => spawnSync(windows ? 'powershell.exe' : 'pwsh', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args,
   ], {
     env: { ...process.env, DESK_TEST_LAUNCHER: launcher, DESK_TEST_SCENARIO: scenario },
@@ -1218,7 +1265,7 @@ main().catch((error) => { console.error(error); process.exitCode = 1; });
     'if ($errors.Count) { $errors | Out-String; exit 1 }',
   ].join(' '));
   if (parsed.error?.code === 'ENOENT') {
-    t.skip('Windows PowerShell is unavailable');
+    t.skip('PowerShell is unavailable');
     return;
   }
   assert.ifError(parsed.error);
@@ -1234,7 +1281,7 @@ main().catch((error) => { console.error(error); process.exitCode = 1; });
 }
 
 test('DSH PowerShell launcher applies settings and explicit effort overrides', {
-  skip: process.platform !== 'win32',
+  skip: !['win32', 'darwin'].includes(process.platform),
 }, (t) => {
   const fixture = createDshLauncherFixture(t);
   if (!fixture) return;
@@ -1259,6 +1306,8 @@ test('DSH PowerShell launcher applies settings and explicit effort overrides', {
     const launched = launch(dsh, override ? ['-ReasoningEffort', override] : []);
     assert.ifError(launched.error);
     assert.equal(launched.status, 0, label + ' - ' + (launched.stderr || launched.stdout));
+    assert.equal(launched.stdout.replaceAll('\r\n', '\n').includes('- id: deepseek-account\n  disabled: false'),
+      process.platform === 'darwin' && dsh.provider === 'deepseek-account');
     const official = dsh.provider !== 'qwen';
     assert.match(launched.stdout, /^- id: llm-pi-ai\r?$/m, label);
     if (official) {
@@ -1281,7 +1330,7 @@ test('DSH PowerShell launcher applies settings and explicit effort overrides', {
 });
 
 test('DSH PowerShell launcher trips the fuse only for continuous thinking', {
-  skip: process.platform !== 'win32',
+  skip: !['win32', 'darwin'].includes(process.platform),
 }, async (t) => {
   const fixture = createDshLauncherFixture(t);
   if (!fixture) return;

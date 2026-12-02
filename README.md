@@ -77,6 +77,18 @@ node scripts/build-ui.mjs
 .\scripts\run-dsh-agent.ps1 -Prompt '总结当前目录的 README' -Mode read-only
 ```
 
+### macOS 上运行任务
+
+安装 Node.js 22+ 和 PowerShell 7（Homebrew 用户可运行 `brew install powershell`）。在终端确认 `node --version`、`pwsh --version` 均可运行，然后按上面的 npx 命令安装插件。在 Antigravity 从 Finder 启动且提示找不到 Node 时，可将已安装插件的 `mcp_config.json` 中的 `command` 设为 `command -v node` 输出的绝对路径，再刷新该 MCP 服务。
+
+```sh
+desk="$HOME/.gemini/config/plugins/antigravity-codex-dsh-desk"
+pwsh -NoProfile -File "$desk/scripts/run-codex-sol.ps1" -WorkDir "$PWD" -Mode read-only -Prompt '概述当前项目'
+pwsh -NoProfile -File "$desk/scripts/run-dsh-agent.ps1" -WorkDir "$PWD" -Mode read-only -Prompt '概述当前项目'
+```
+
+面板与脚本优先使用显式指定的 CLI，其次查找 `PATH`。macOS 还会在用户和系统的 Applications 目录查找 ChatGPT、Codex 和 DeepSeek Harness 自带的 CLI。选择 `deepseek-account` 渠道时，先在 DeepSeek Harness 桌面端登录，脚本通过 DSH 自身的账号服务完成本次调用。
+
 ## 环境变量
 
 请在启动 Antigravity 或调用脚本之前设置需要覆盖的变量。通常只需要填写未被自动发现的目录或程序路径。

@@ -8,6 +8,8 @@ description: 打开子代理控制台（Codex + DSH DeepSeek/Qwen），查看 Co
 ## 1. 打开控制台面板
 当用户要求打开 Codex / DeepSeek / Qwen 设置、查看余额/额度、切换总开关或模型参数时，直接调用 `antigravity-codex-dsh-desk_desk` 服务器的 MCP 工具 `open_agent_desk`。用户也可从左侧边栏或右侧栏 `+` 菜单点击 **「子代理控制台」** 打开。
 
+在 macOS 上使用 `pwsh -NoProfile -File "$HOME/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/<脚本名>.ps1"` 启动以下脚本。工作目录和提示文件路径分别作为独立参数传入。
+
 ## 2. 委派给 Codex 子代理
 
 当用户要求调用 Codex 且面板开关已开启时，使用 `~/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/run-codex-sol.ps1`。脚本读取面板的模型、推理强度、极速模式和超时设置。
