@@ -2,16 +2,18 @@
 
 当 `antigravity-codex-dsh-desk` 插件处于启用状态时，读取 `~/.gemini/config/plugins/antigravity-codex-dsh-desk/data/settings.json` 并遵循以下协同规则。
 
+按当前操作系统选择任务入口。macOS 使用 `"$HOME/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/run-agent-macos" codex|dsh --cwd "$PWD" --prompt-file <任务文件> --mode read-only`。Windows 分别使用插件 `scripts/` 下的 `run-codex-sol.ps1` 和 `run-dsh-agent.ps1`。macOS 的 DeepSeek 桌面账号授权由用户在终端逐次确认。
+
 1. **严守分工，减少主模型输出消耗**：
    - **主模型（Antigravity）**负责：需求拆解、精简设计/审美规范、架构契约、任务切片与并发调度、最终验收；
-   - **Codex 子代理**（`enabled` 不为 `false` 时，经 `~/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/run-codex-sol.ps1` 调用）负责复杂多文件工程实现、重型代码重构、测试生成与批量脚本修改。
-   - **DSH 子代理（DeepSeek / Qwen）**（`dsh.enabled` 不为 `false` 时，经 `~/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/run-dsh-agent.ps1` 调用）承担**可并发的简单独立任务**（如只读信息抽取/多目标核对、互不冲突的独立小脚本或素材生成、轻量改写及用户指定的 DeepSeek/千问任务），可按需与 Codex 并行或同时派发 **2–4 路短生命周期并发实例**提速：
+   - **Codex 子代理**（`enabled` 不为 `false` 时）负责复杂多文件工程实现、重型代码重构、测试生成与批量脚本修改。
+   - **DSH 子代理（DeepSeek / Qwen）**（`dsh.enabled` 不为 `false` 时）承担**可并发的简单独立任务**（如只读信息抽取/多目标核对、互不冲突的独立小脚本或素材生成、轻量改写及用户指定的 DeepSeek/千问任务），可按需与 Codex 并行或同时派发 **2–4 路短生命周期并发实例**提速：
      - **默认不思考（`off`），缺额替补用 `low`**。日常独立执行任务用 `off`。指挥方先完成分析、拆解和决策，任务书只写明确可执行的动作。Codex 额度不足时，由主模型先把较复杂的任务拆成 2–4 个小步骤，DSH 最多切到 `low`（轻思考）。把大任务交给 `high` 或 `max` 容易触发长时间思考。
-     - **即用即消**：默认不复用常驻会话（不传 `-SessionId`），单次任务完成后即结束释放，绝不堆积常驻子代理（若使用内置子代理包装也需在单轮结束后销毁/不常驻）。
-     - **写隔离**：并发实例绝不同时写入同一个文件（尤其是同一 `.pptx` 等聚合产出），只读任务用 `-Mode read-only`，写任务严格隔离到各自独立路径后再统一汇总。
+     - **即用即消**：默认不复用常驻会话（省略会话 ID），单次任务完成后即结束释放，绝不堆积常驻子代理（若使用内置子代理包装也需在单轮结束后销毁/不常驻）。
+     - **写隔离**：并发实例绝不同时写入同一个文件（尤其是同一 `.pptx` 等聚合产出），只读任务指定 `read-only`，写任务严格隔离到各自独立路径后再统一汇总。
    - 即使是前端页面，主模型也优先输出精简配色/布局/交互规格交由子代理编码，主模型只做效果审查与局部微调，**不要越俎代庖自己吐出数百行代码**。
 2. **卡死即判失败，不擅自全盘接管**：
-   - 两个脚本都在触发静默超时或总时长上限后终止进程树。Codex 脚本默认关闭 `node_repl` 并使用 `unelevated` 沙盒，极速推理由面板设置控制。
+   - 两个脚本都在触发静默超时或总时长上限后终止进程树。Codex 脚本默认关闭 `node_repl`，Windows 使用 `unelevated` 沙盒，极速推理由面板设置控制。
    - **DSH 思考超时熔断（退出码 `125`）**。单轮连续思考超限时，立即把任务拆得更细，以 `off` 重新委派。
    - 若子代理超时或失败，先定位卡点、把大任务拆小后重新委派（或向用户请示），**不要未经确认就自己重写全部大段代码**。
 3. **控制主对话上下文体积**：

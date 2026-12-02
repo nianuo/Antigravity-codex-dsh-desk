@@ -10,7 +10,7 @@
 
 ## 安装与更新
 
-准备 Node.js 22 或以上版本及支持 MCP Apps 的 Antigravity。运行代理脚本还需要 PowerShell，以及对应的 Codex CLI 或 DeepSeek Harness。
+准备 Node.js 22 或以上版本及支持 MCP Apps 的 Antigravity。运行任务需要对应的 Codex CLI 或 DeepSeek Harness。macOS 使用系统 zsh 和插件已有的 Node.js，Windows 使用 PowerShell。
 
 Windows 上的 Codex 实时额度刷新兼容 Microsoft Store 版 `codex.exe` 和 `npm i -g @openai/codex` 安装的 CLI。控制台会自动识别 npm 生成的 `codex.cmd`，无需手动指定 `.exe`。
 
@@ -51,7 +51,12 @@ npm.cmd install --include=dev --no-audit --no-fund
 node scripts/build-ui.mjs
 ```
 
-在 macOS 或 Linux 上用 `npm` 替换 `npm.cmd`。
+在 Mac 的终端中可用：
+
+```sh
+git clone https://github.com/nianuo/Antigravity-codex-dsh-desk.git
+node Antigravity-codex-dsh-desk/bin/install.mjs
+```
 
 安装后，在 Antigravity 中启用插件，从侧栏打开「子代理控制台」，也可以调用 `open_agent_desk`。如果 Antigravity 已开启，重启应用或在 MCP Servers 设置中刷新 `antigravity-codex-dsh-desk_desk`。MCP 入口定义见 [mcp_config.json](mcp_config.json)。
 
@@ -70,12 +75,26 @@ node scripts/build-ui.mjs
 
 ## 常用命令
 
+### Windows 上运行任务
+
 在插件目录下使用 PowerShell 运行子代理。两个脚本均默认读取 `data/settings.json`，并接受 `-WorkDir` 和 `-PromptFile`。
 
 ```powershell
 .\scripts\run-codex-sol.ps1 -Prompt '检查当前目录的项目结构' -Mode read-only
 .\scripts\run-dsh-agent.ps1 -Prompt '总结当前目录的 README' -Mode read-only
 ```
+
+### macOS 上运行任务
+
+Mac 使用系统自带的 `/bin/zsh` 启动任务，复用插件已有的 Node.js 22+。安装器在 Mac 上复制原生启动器，直接调用 Codex 或 DSH。Finder 启动的 Antigravity 若提示找不到 Node，可将已安装插件 `mcp_config.json` 的 `command` 改为 `command -v node` 输出的完整路径，再刷新 MCP 服务。
+
+```sh
+run="$HOME/.gemini/config/plugins/antigravity-codex-dsh-desk/scripts/run-agent-macos"
+"$run" codex --cwd "$PWD" --mode read-only --prompt '概述当前项目'
+"$run" dsh --cwd "$PWD" --mode read-only --prompt-file task.md --output-file summary.md
+```
+
+入口读取面板保存的模型、渠道、推理强度和超时设置。单次调用可传 `--model`、`--effort`、`--timeout`、`--total-timeout`、`--session-id`、`--json`；DSH 还接受 `--provider` 和 `--max-thinking-sec`。Mac 依次检查显式 CLI 路径、用户及系统 Applications 内的桌面 App、PATH。装有 ChatGPT 时默认使用其自带的 Codex。使用 `deepseek-account` 时，每次任务都需要用户在本机交互式终端确认，非交互调用以退出码 77 返回。
 
 ## 环境变量
 
@@ -87,11 +106,11 @@ node scripts/build-ui.mjs
 | `AGENT_DESK_DATA_DIR` | MCP 服务的数据目录，`--data-dir` 优先 | 使用插件内的 `data/` |
 | `AGENT_DESK_APP_HTML` | MCP 服务加载的界面文件 | 使用插件内的 `dist/app.html` |
 | `CODEX_HOME` | Codex 配置、模型缓存与会话目录 | 使用 `~/.codex` |
-| `CODEX_BIN` | Codex CLI 的路径。Windows 上的控制台支持原生程序、批处理 shim 和可自动补全后缀的路径 | 在 `PATH`、Windows 应用包及 npm 全局目录中检测 |
+| `CODEX_BIN` | Codex CLI 的路径。Windows 上的控制台支持原生程序、批处理 shim 和可自动补全后缀的路径 | macOS 优先检测桌面 App，再查 PATH。Windows 检查 PATH、应用包和 npm 全局目录 |
 | `DSH_HOME` | DSH 桌面配置、账本与凭据目录 | 使用 `~/.dsh` |
-| `DSH_CLI_PATH` | DSH CLI 的完整路径 | 控制台和启动脚本检查 `PATH`、Windows 卸载注册表和 DeepSeek Harness 常见安装目录 |
+| `DSH_CLI_PATH` | DSH CLI 的完整路径 | macOS 优先检测 DeepSeek Harness.app，再查 PATH。Windows 检查 PATH、卸载注册表和常见安装目录 |
 
-运行脚本时，可通过 `-CodexPath` 或 `-DshPath` 指定本次调用使用的 CLI，也可通过 `-SettingsPath` 指定面板设置文件。
+Windows 脚本可通过 `-CodexPath` 或 `-DshPath` 指定本次调用使用的 CLI，也可通过 `-SettingsPath` 指定面板设置文件。
 
 ## 安全与隐私
 
