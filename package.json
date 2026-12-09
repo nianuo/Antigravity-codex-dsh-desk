@@ -1,6 +1,6 @@
 {
   "name": "antigravity-codex-dsh-desk",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Antigravity 本地 MCP 控制台，管理 Codex 与 DSH（DeepSeek / Qwen）子代理、额度和执行设置。",
   "license": "MIT",
   "type": "module",

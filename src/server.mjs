@@ -71,7 +71,7 @@ const dataDir = ensureDataDir(parseDataDirArg(process.argv.slice(2)));
 
 const server = new McpServer({
   name: 'antigravity-codex-dsh-desk',
-  version: '1.4.1',
+  version: '1.4.2',
 });
 
 server.registerResource(

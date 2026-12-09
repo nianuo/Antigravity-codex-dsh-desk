@@ -1,7 +1,7 @@
 {
   "name": "antigravity-codex-dsh-desk",
   "displayName": "子代理控制台",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Antigravity 子代理控制台，自动探测 Codex 与 DSH（DeepSeek / Qwen），支持单代理和双代理环境。可独立启停代理、配置模型和超时，并查看 Codex 额度与 DeepSeek 余额。提供风绫、花月、墨月三套主题及自定义横幅。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

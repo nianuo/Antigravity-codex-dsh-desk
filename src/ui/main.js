@@ -22,7 +22,7 @@ const DSH_EFFORT_DETAILS = {
   max: ['极限', '极深推理', '使用最高思考档位，单轮思考更容易触发超时熔断。'],
 };
 
-const app = new App({ name: 'antigravity-codex-dsh-desk', version: '1.4.0' }, {});
+const app = new App({ name: 'antigravity-codex-dsh-desk', version: '1.4.2' }, {});
 let state = null;
 let busy = false;
 let toastTimer = null;
