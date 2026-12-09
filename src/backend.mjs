@@ -314,6 +314,44 @@ function parseYamlLines(content) {
   return lines;
 }
 
+// Keep the desktop provider block verbatim, including DSH's custom YAML tags.
+export function readDshProviderBlock(dshHome) {
+  const file = path.join(dshHome, 'profiles/desktop/cordis.patch.yml');
+  let text;
+  try { text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); }
+  catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
+  const lines = text.split(/\r?\n/);
+  const blocks = yamlBlocks(parseYamlLines(text), true);
+  for (const [i, block] of blocks.entries()) {
+    const [item] = yamlSequence(block);
+    if (item?.get('id')?.value !== 'llm-pi-ai') continue;
+    const start = block[0];
+    const end = blocks[i + 1]?.[0].sourceIndex ?? lines.length;
+    const result = [];
+    for (const line of lines.slice(start.sourceIndex, end)) {
+      if (/^(?:---|\.\.\.)(?:\s|$)/.test(line)) break;
+      result.push(line.slice(start.indent));
+    }
+    return result.join('\n');
+  }
+  return '';
+}
+
+// Only pass the selected provider's referenced secret to its child process.
+export function dshTaskKeyEnv(home, provider, llmYaml) {
+  if (provider === 'deepseek-account') return {};
+  let key = 'DEEPSEEK_API_KEY';
+  if (provider !== 'deepseek-official') {
+    const block = dshDesktopProviders(yamlSequence(parseYamlLines(llmYaml))).get(provider);
+    const config = yamlMap(block?.children ?? []);
+    key = config.get('apiKeyEnv')?.value ?? config.get('apiKey')?.value?.match(/(?:env\.|env\[['"])([A-Z][A-Z0-9_]*)/)?.[1];
+  }
+  if (!key || !/^(?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|ACCESS_TOKEN)$/.test(key) || process.env[key]) return {};
+  const refs = yamlMap(readYamlLines(path.join(home, '.credentials.yaml'))).get('refs');
+  const value = yamlMap(refs?.children ?? []).get(key)?.value;
+  return value ? { [key]: value } : {};
+}
+
 function readDshDesktop(dshHome) {
   return yamlSequence(readYamlLines(path.join(dshHome, 'profiles', 'desktop', 'cordis.patch.yml')));
 }
@@ -443,7 +481,7 @@ function fillDshModelMaps(llmYaml, model, effort, thinkingFormat, newline) {
   return lines.join('');
 }
 
-export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEffort = 'off' }) {
+export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEffort = 'off', macDesktopAccount = false }) {
   const official = DSH_OFFICIAL_PROVIDERS.has(provider);
   const allowed = official ? DSH_OFFICIAL_EFFORTS : DSH_EFFORT_ORDER;
   const candidate = typeof reasoningEffort === 'string' ? reasoningEffort.trim() : '';
@@ -452,6 +490,11 @@ export function buildDshOverlayYaml({ llmYaml = '', provider, model, reasoningEf
   const patches = [];
 
   if (llmYaml.trim()) patches.push(llmYaml);
+  if (macDesktopAccount && provider === 'deepseek-account') {
+    for (const id of ['credentials', 'authorization', 'deepseek-account']) {
+      patches.push(`- id: ${id}${newline}  disabled: false`);
+    }
+  }
   if (official) {
     const thinking = effectiveEffort === 'off' ? 'disabled' : 'enabled';
     for (const [id, plugin] of [
@@ -1245,8 +1288,12 @@ function isRegularFile(file) {
 }
 
 function isCliFile(file, platform = process.platform) {
-  return typeof file === 'string' && isRegularFile(file) &&
-    (platform !== 'win32' || WIN_CLI_EXTS.includes(path.extname(file).toLowerCase()));
+  if (typeof file !== 'string' || !isRegularFile(file)) return false;
+  if (platform === 'darwin') {
+    try { fs.accessSync(file, fs.constants.X_OK); }
+    catch { return false; }
+  }
+  return platform !== 'win32' || WIN_CLI_EXTS.includes(path.extname(file).toLowerCase());
 }
 
 export function resolveCliCandidate(file, platform = process.platform) {
@@ -1275,7 +1322,20 @@ function findCliOnPath(name) {
   return pickCliCandidate(result.stdout.split(/\r?\n/).map((line) => line.trim()));
 }
 
-function findCodexBinary() {
+export function findMacAppCli(agent, roots = [path.join(os.homedir(), 'Applications'), '/Applications']) {
+  const bundled = agent === 'codex'
+    ? ['ChatGPT.app/Contents/Resources/codex-cli/bin/codex', 'Codex.app/Contents/Resources/codex']
+    : ['DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'];
+  for (const root of roots) {
+    for (const relative of bundled) {
+      const file = path.join(root, relative);
+      if (isCliFile(file, 'darwin')) return file;
+    }
+  }
+  return null;
+}
+
+export function findCodexBinary() {
   const override = process.env.CODEX_BIN;
   if (override !== lastCodexBinOverride) {
     lastCodexBinOverride = override;
@@ -1290,7 +1350,7 @@ function findCodexBinary() {
   if (isCliFile(cachedCodexBinary)) return cachedCodexBinary;
   if (Date.now() - codexLastMissingAt < CLI_MISS_CACHE_MS) return null;
 
-  cachedCodexBinary = findCliOnPath('codex');
+  cachedCodexBinary = (process.platform === 'darwin' ? findMacAppCli('codex') : null) ?? findCliOnPath('codex');
   if (cachedCodexBinary) return cachedCodexBinary;
 
   // Query MSIX / Store package dynamically because WindowsApps rejects readdirSync for standard users
@@ -1339,9 +1399,8 @@ function findCodexBinary() {
     // WindowsApps listing is normally restricted for non-SYSTEM accounts
   }
 
-  if (process.env.APPDATA) {
-    const npmName = process.platform === 'win32' ? 'codex' : 'codex.cmd';
-    const npmBin = resolveCliCandidate(path.join(process.env.APPDATA, 'npm', npmName));
+  if (process.platform === 'win32' && process.env.APPDATA) {
+    const npmBin = resolveCliCandidate(path.join(process.env.APPDATA, 'npm', 'codex'));
     if (npmBin) {
       cachedCodexBinary = npmBin;
       return npmBin;
@@ -1382,13 +1441,13 @@ function findWindowsDshBinary() {
     .find((file) => isCliFile(file)) ?? null;
 }
 
-function findDshBinary() {
+export function findDshBinary() {
   const overrideBinary = resolveCliCandidate(process.env.DSH_CLI_PATH);
   if (overrideBinary) return overrideBinary;
   if (isCliFile(cachedDshBinary)) return cachedDshBinary;
   if (Date.now() - dshLastMissingAt < CLI_MISS_CACHE_MS) return null;
 
-  cachedDshBinary = findCliOnPath('dsh');
+  cachedDshBinary = (process.platform === 'darwin' ? findMacAppCli('dsh') : null) ?? findCliOnPath('dsh');
   if (!cachedDshBinary && process.platform === 'win32') cachedDshBinary = findWindowsDshBinary();
   if (!cachedDshBinary) dshLastMissingAt = Date.now();
   return cachedDshBinary;
@@ -1413,6 +1472,10 @@ export function detectAgentAvailability({ codexHome, dshHome, codexInstalled, ds
 
 function killProcessTree(child) {
   if (!child || !child.pid) return;
+  if (process.platform === 'darwin') {
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* process group already exited */ }
+    return;
+  }
   try {
     spawnSync('taskkill.exe', ['/T', '/F', '/PID', String(child.pid)], {
       stdio: 'ignore',
@@ -1556,6 +1619,7 @@ async function queryLiveQuotaViaAppServer(codexHome) {
   const launch = resolveCodexAppServerSpawn(exe, { ...resolveWindowsProxyEnv(process.env), CODEX_HOME: codexHome });
   return new Promise((resolve, reject) => {
     const child = spawn(launch.command, launch.args, {
+      detached: process.platform === 'darwin',
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       windowsVerbatimArguments: launch.windowsVerbatimArguments,

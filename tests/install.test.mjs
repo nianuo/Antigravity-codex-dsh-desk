@@ -27,7 +27,9 @@ function runInstaller(args, script = installer, env = process.env) {
 
 function assertCopied(source, target) {
   if (fs.statSync(source).isDirectory()) {
-    const children = fs.readdirSync(source).sort();
+    const children = fs.readdirSync(source).filter((name) =>
+      process.platform !== 'darwin' || source !== path.join(root, 'scripts') ||
+      !['run-codex-sol.ps1', 'run-dsh-agent.ps1'].includes(name)).sort();
     assert.deepEqual(fs.readdirSync(target).sort(), children);
     for (const name of children) assertCopied(path.join(source, name), path.join(target, name));
   } else {
