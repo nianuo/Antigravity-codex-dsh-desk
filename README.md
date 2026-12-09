@@ -1,5 +1,7 @@
 # Antigravity-codex-dsh-desk
 
+> **Antigravity Codex DSH Desk** is an Antigravity plugin that lets you control ChatGPT Codex and DeepSeek Harness sub-agents from one panel — adjust model, reasoning effort, permissions and timeouts, and check Codex 5-hour/weekly quota plus DeepSeek balance and daily usage at a glance. Install with `npx -y github:nianuo/Antigravity-codex-dsh-desk` (Node.js 22+). Full documentation below is in Chinese.
+
 子代理控制台的插件 ID 为 `antigravity-codex-dsh-desk`。[GitHub 仓库](https://github.com/nianuo/Antigravity-codex-dsh-desk)
 
 ## 效果预览
