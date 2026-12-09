@@ -114,6 +114,7 @@ function renderQuotaWindow(prefix, win, isHero) {
     remainEl.textContent = '--%';
     usedEl.textContent = '暂无记录';
     barEl.style.width = '0%';
+    barEl.className = isHero ? 'progress-fill' : 'progress-fill jade';
     badgeEl.textContent = '未采集';
     badgeEl.className = 'health-badge';
     resetEl.textContent = '运行一次 Codex 后自动记录';
@@ -133,12 +134,44 @@ function renderQuotaWindow(prefix, win, isHero) {
   badgeEl.textContent = h.text;
   badgeEl.className = `health-badge ${h.cls}`.trim();
 
-  if (!isHero) {
+  if (isHero) {
+    barEl.className = 'progress-fill';
+  } else {
     barEl.className = `progress-fill ${remain >= 50 ? 'jade' : remain >= 20 ? 'amber' : 'rose'}`;
   }
 
   resetEl.textContent = expired ? '已到期重置（待下次调用同步）' : formatCountdown(win.resetsAt);
   clockEl.textContent = formatClock(win.resetsAt);
+}
+
+function formatQuotaWindowTitle(win, fallback) {
+  const mins = Number(win?.windowMinutes);
+  if (!Number.isFinite(mins) || mins <= 0) return fallback;
+  const rounded = Math.round(mins);
+  if (rounded === 10080) return '一周（7 天）余额';
+  if (rounded === 300) return '5 小时窗口余额';
+  if (rounded % 1440 === 0) return `${rounded / 1440} 天窗口余额`;
+  if (rounded % 60 === 0) return `${rounded / 60} 小时窗口余额`;
+  return `${rounded} 分钟窗口余额`;
+}
+
+function renderQuotaSection(quota) {
+  const hasFiveHour = Boolean(quota?.fiveHour && quota.fiveHour.remainingPercent != null);
+  const hasWeekly = Boolean(quota?.weekly && quota.weekly.remainingPercent != null);
+  const weeklyOnly = !hasFiveHour && hasWeekly;
+  const fiveHourOnly = hasFiveHour && !hasWeekly;
+  const singleWindow = weeklyOnly || fiveHourOnly;
+
+  $('quotaGrid').classList.toggle('single-window', singleWindow);
+  $('fiveHourCard').hidden = weeklyOnly;
+  $('weeklyCard').hidden = fiveHourOnly;
+  $('fiveHourCard').classList.toggle('hero-plum', !weeklyOnly);
+  $('weeklyCard').classList.toggle('hero-plum', weeklyOnly);
+  $('fiveHourTitle').textContent = formatQuotaWindowTitle(quota?.fiveHour, '5 小时窗口余额');
+  $('weeklyTitle').textContent = formatQuotaWindowTitle(quota?.weekly, '一周（7 天）余额');
+
+  renderQuotaWindow('fiveHour', quota?.fiveHour, !weeklyOnly);
+  renderQuotaWindow('weekly', quota?.weekly, weeklyOnly);
 }
 
 function defaultBannerPosition() {
@@ -592,8 +625,7 @@ function render(nextState, keepDshUsage = false) {
   }
 
   // Quotas
-  renderQuotaWindow('fiveHour', quota?.fiveHour, true);
-  renderQuotaWindow('weekly', quota?.weekly, false);
+  renderQuotaSection(quota);
 
   // Models select
   const select = $('modelSelect');
@@ -970,8 +1002,7 @@ async function init() {
 
   countdownTimer = setInterval(() => {
     if (state?.quota) {
-      renderQuotaWindow('fiveHour', state.quota.fiveHour, true);
-      renderQuotaWindow('weekly', state.quota.weekly, false);
+      renderQuotaSection(state.quota);
     }
     void tickDshPricing();
   }, 30000);

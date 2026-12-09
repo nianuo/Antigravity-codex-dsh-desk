@@ -1105,7 +1105,14 @@ function normalizeWindow(win) {
   if (rawUsed == null || !Number.isFinite(Number(rawUsed))) return null;
   const usedPercent = Math.max(0, Math.min(100, Number(Number(rawUsed).toFixed(1))));
   const remainingPercent = Math.max(0, Math.min(100, Number((100 - usedPercent).toFixed(1))));
-  const windowMinutes = Number(win.window_minutes ?? win.windowDurationMins ?? win.windowMinutes ?? 0) || null;
+  const rawMinutes = win.window_minutes ?? win.windowDurationMins ?? win.windowMinutes;
+  const rawSeconds = win.window_seconds ?? win.limit_window_seconds ?? win.windowDurationSeconds;
+  const windowMinutes =
+    rawMinutes != null && Number.isFinite(Number(rawMinutes)) && Number(rawMinutes) > 0
+      ? Number(rawMinutes)
+      : rawSeconds != null && Number.isFinite(Number(rawSeconds)) && Number(rawSeconds) > 0
+        ? Math.round(Number(rawSeconds) / 60)
+        : null;
   const rawResets = win.resets_at ?? win.resetsAt ?? null;
   let resetsAt = null;
   if (rawResets != null) {
@@ -1118,7 +1125,16 @@ function normalizeWindow(win) {
   return { usedPercent, remainingPercent, windowMinutes, resetsAt, expired };
 }
 
-function buildQuotaPayload(rateLimits, { source, updatedAt, warning = null }) {
+function isWeeklyWindow(win, refNowMs) {
+  if (!win) return false;
+  if (win.windowMinutes != null) return win.windowMinutes >= 1440;
+  if (win.resetsAt != null && Number.isFinite(refNowMs)) {
+    return win.resetsAt * 1000 - refNowMs > 6 * 60 * 60 * 1000;
+  }
+  return false;
+}
+
+export function buildQuotaPayload(rateLimits, { source, updatedAt, warning = null }) {
   if (!rateLimits || typeof rateLimits !== 'object') {
     return {
       available: false,
@@ -1130,14 +1146,31 @@ function buildQuotaPayload(rateLimits, { source, updatedAt, warning = null }) {
       warning,
     };
   }
+  const parsedUpdatedAt = updatedAt ? Date.parse(updatedAt) : NaN;
+  const refNowMs = Number.isFinite(parsedUpdatedAt) ? parsedUpdatedAt : Date.now();
   const primary = normalizeWindow(rateLimits.primary);
   const secondary = normalizeWindow(rateLimits.secondary);
 
-  let fiveHour = primary;
-  let weekly = secondary;
-  if (primary?.windowMinutes && secondary?.windowMinutes && primary.windowMinutes > secondary.windowMinutes) {
-    fiveHour = secondary;
-    weekly = primary;
+  let fiveHour = null;
+  let weekly = null;
+  if (primary && secondary) {
+    const shouldSwap = primary.windowMinutes && secondary.windowMinutes
+      ? primary.windowMinutes > secondary.windowMinutes
+      : isWeeklyWindow(primary, refNowMs) && !isWeeklyWindow(secondary, refNowMs);
+    fiveHour = shouldSwap ? secondary : primary;
+    weekly = shouldSwap ? primary : secondary;
+  } else if (primary) {
+    if (isWeeklyWindow(primary, refNowMs)) {
+      weekly = primary;
+    } else {
+      fiveHour = primary;
+    }
+  } else if (secondary) {
+    if (secondary.windowMinutes != null && secondary.windowMinutes < 1440) {
+      fiveHour = secondary;
+    } else {
+      weekly = secondary;
+    }
   }
 
   return {

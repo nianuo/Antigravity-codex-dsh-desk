@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   PLUGIN_ROOT,
   buildDshOverlayYaml,
+  buildQuotaPayload,
   detectAgentAvailability,
   getChineseHolidaySchedule,
   getDashboardState,
@@ -782,6 +783,99 @@ test('readCodexQuota reads local session 5h & weekly rate limits passively', asy
   assert.equal(quota.weekly.remainingPercent, 60);
   assert.equal(quota.fiveHour.windowMinutes, 300);
   assert.equal(quota.weekly.windowMinutes, 10080);
+});
+
+test('buildQuotaPayload puts a lone weekly primary window under weekly', () => {
+  const quota = buildQuotaPayload(
+    { primary: { usedPercent: 90, windowDurationMins: 10080, resetsAt: 1791511200 }, secondary: null },
+    { source: 'live-rpc', updatedAt: '2026-10-08T02:00:00.000Z' },
+  );
+  assert.equal(quota.fiveHour, null);
+  assert.equal(quota.weekly.remainingPercent, 10);
+  assert.equal(quota.weekly.windowMinutes, 10080);
+});
+
+test('buildQuotaPayload infers a weekly window from a far-future resetsAt', () => {
+  const updatedAt = '2026-10-08T02:00:00.000Z';
+  const refSeconds = Math.floor(Date.parse(updatedAt) / 1000);
+  const quota = buildQuotaPayload(
+    { primary: { usedPercent: 20, resetsAt: refSeconds + 22 * 60 * 60 }, secondary: null },
+    { source: 'local-session', updatedAt },
+  );
+  assert.equal(quota.fiveHour, null);
+  assert.equal(quota.weekly.windowMinutes, null);
+  assert.equal(quota.weekly.remainingPercent, 80);
+
+  const near = buildQuotaPayload(
+    { primary: { usedPercent: 20, resetsAt: refSeconds + 2 * 60 * 60 }, secondary: null },
+    { source: 'local-session', updatedAt },
+  );
+  assert.equal(near.weekly, null);
+  assert.equal(near.fiveHour.remainingPercent, 80);
+});
+
+test('buildQuotaPayload maps lone primary/secondary 5h windows to fiveHour', () => {
+  const fromPrimary = buildQuotaPayload(
+    { primary: { used_percent: 30, window_minutes: 300 } },
+    { source: 'local-session', updatedAt: '2026-10-08T02:00:00.000Z' },
+  );
+  assert.equal(fromPrimary.fiveHour.windowMinutes, 300);
+  assert.equal(fromPrimary.weekly, null);
+
+  const fromSecondary = buildQuotaPayload(
+    { secondary: { used_percent: 30, window_minutes: 300 } },
+    { source: 'local-session', updatedAt: '2026-10-08T02:00:00.000Z' },
+  );
+  assert.equal(fromSecondary.fiveHour.windowMinutes, 300);
+  assert.equal(fromSecondary.weekly, null);
+});
+
+test('buildQuotaPayload converts second-based window fields to minutes', () => {
+  const quota = buildQuotaPayload(
+    { primary: { used_percent: 12, window_seconds: 604800 }, secondary: null },
+    { source: 'local-session', updatedAt: '2026-10-08T02:00:00.000Z' },
+  );
+  assert.equal(quota.fiveHour, null);
+  assert.equal(quota.weekly.windowMinutes, 10080);
+});
+
+test('buildQuotaPayload swaps reversed windows so weekly lands in weekly', () => {
+  const quota = buildQuotaPayload(
+    {
+      primary: { used_percent: 40, window_minutes: 10080 },
+      secondary: { used_percent: 25, window_minutes: 300 },
+    },
+    { source: 'live-rpc', updatedAt: '2026-10-08T02:00:00.000Z' },
+  );
+  assert.equal(quota.fiveHour.remainingPercent, 75);
+  assert.equal(quota.fiveHour.windowMinutes, 300);
+  assert.equal(quota.weekly.remainingPercent, 60);
+  assert.equal(quota.weekly.windowMinutes, 10080);
+});
+
+test('readCodexQuota maps a weekly-only local session primary to weekly', async () => {
+  const codexHome = freshDir('weekly-only-codex-home');
+  const sessions = path.join(codexHome, 'sessions', '2026', '10', '08');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.writeFileSync(path.join(sessions, 'rollout-weekly-only.jsonl'), JSON.stringify({
+    timestamp: '2026-10-08T02:00:00.000Z',
+    type: 'event_msg',
+    payload: {
+      type: 'token_count',
+      rate_limits: {
+        plan_type: 'plus',
+        primary: { used_percent: 35, window_minutes: 10080 },
+        secondary: null,
+      },
+    },
+  }) + '\n');
+
+  const quota = await readCodexQuota(codexHome, { refreshLive: false });
+  assert.equal(quota.source, 'local-session');
+  assert.equal(quota.available, true);
+  assert.equal(quota.fiveHour, null);
+  assert.equal(quota.weekly.windowMinutes, 10080);
+  assert.equal(quota.weekly.remainingPercent, 65);
 });
 
 test('Windows CLI discovery skips POSIX and PowerShell shims and ranks runnable suffixes', () => {
